@@ -28,6 +28,7 @@
 | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | Google 登入用 |
 | `RESEND_API_KEY`、`EMAIL_FROM` | 驗證信用，例如 `NTUMEDSA <login@mail.ntumedsa.org>` |
 | `ALLOWED_EMAILS` | 選填，例外名單 |
+| `EXTRA_HOSTS` | 選填，主網域以外可登入的網址（只填主機名稱），例如測試站 |
 
 兩種登入方式至少要設定一種；沒設定的那種不會出現在登入頁。這些值不要寫進 repo。變更後要重新部署才會生效。
 
@@ -44,7 +45,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
    - `https://ntumedsa.org/auth/callback`
    - 測試站的固定網址加上 `/auth/callback`
 
-隨機產生的 Deploy Preview 網址不在清單內，無法使用 Google 登入。
+不在主網域或 `EXTRA_HOSTS` 的網址（例如隨機產生的 Deploy Preview）會轉到正式站，避免登入連結被導向假網站。
 
 ### 驗證信
 
@@ -64,6 +65,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 ## 上線前在測試站確認
 
 - [ ] 部署紀錄顯示 `gate` 和 `login-email` 兩個 Edge Function 打包成功
+- [ ] 未登入時執行 `curl -i -H "x-nf-passthrough: 1" 測試站網址`，結果是轉到登入頁，不是首頁內容（這個 header 在本機的 `netlify dev` 會跳過登入檢查）
 - [ ] 未登入時開啟首頁和 `/feedback` 都會轉到登入頁
 - [ ] 用真的 `@g.ntu.edu.tw` 帳號登入
 - [ ] 真的 `@ntu.edu.tw` 信箱收得到驗證信，且沒進垃圾信匣

@@ -1,5 +1,5 @@
 // The login gate. Runs on the server, before any page content is sent.
-// deps: { env: (name) => string | undefined, getStore: () => BlobStore, fetch, now }
+// deps: { env: (name) => string | undefined, siteUrl, getStore: () => BlobStore, fetch, now }
 
 import { GOOGLE_DOMAIN, isEligible, parseSchoolEmail } from "./eligibility.js";
 import { LINK_TTL_SECONDS, consumeLink, reserveLink } from "./email-links.js";
@@ -74,6 +74,33 @@ function readCookie(request, url, name) {
 function isCrossSite(request, url) {
   const origin = request.headers.get("origin");
   return origin !== null && origin !== url.origin;
+}
+
+/**
+ * The host can be influenced by request headers such as X-Forwarded-Host, and login
+ * links are built from it. Only accept our own, so a link can never point elsewhere.
+ * Returns null when trusted, otherwise the response to send.
+ */
+function rejectUntrustedHost(request, url, { env, siteUrl }) {
+  if (url.hostname === "localhost") return null;
+  if (!siteUrl) return html(unavailablePage(), 503);
+  const main = new URL(siteUrl).host;
+  const extra = (env("EXTRA_HOSTS") ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+  if (url.host === main || extra.includes(url.host)) return null;
+  if (!isReadMethod(request)) return new Response("Forbidden", { status: 403 });
+  return redirect(url, `https://${main}${safeNext(url.pathname + url.search)}`);
+}
+
+function isReadMethod(request) {
+  return request.method === "GET" || request.method === "HEAD";
+}
+
+async function readForm(request) {
+  try {
+    return await request.formData();
+  } catch {
+    return new FormData(); // malformed body: treated as an empty form
+  }
 }
 
 function config(env) {
@@ -167,7 +194,7 @@ async function finishGoogle(request, url, settings, { env, fetch, now }) {
 
 async function verifyLink(request, url, settings, { getStore, now }) {
   const posted = request.method === "POST";
-  const token = posted ? (await request.formData()).get("token") : url.searchParams.get("token");
+  const token = posted ? (await readForm(request)).get("token") : url.searchParams.get("token");
   const link = await verifyToken("email", token, settings.secret, now());
   if (!link || !isEligible(link.email, settings.allowList)) return loginRedirect(url, "link_invalid");
   if (!posted) return html(confirmPage(link.email, token));
@@ -178,12 +205,14 @@ async function verifyLink(request, url, settings, { getStore, now }) {
 /** POST /auth/email. Lives in its own edge function so it can be rate limited by IP. */
 export async function handleEmailRequest(request, deps) {
   const url = new URL(request.url);
+  const rejected = rejectUntrustedHost(request, url, deps);
+  if (rejected) return rejected;
   const settings = config(deps.env);
   if (!settings.ready) return html(unavailablePage(), 503);
   if (request.method !== "POST" || !settings.email) return loginRedirect(url);
   if (isCrossSite(request, url)) return new Response("Forbidden", { status: 403 });
 
-  const form = await request.formData();
+  const form = await readForm(request);
   const next = safeNext(form.get("next"));
   const parsed = parseSchoolEmail(form.get("email"));
   if (!parsed) return loginRedirect(url, "bad_email", next);
@@ -216,12 +245,15 @@ export async function handleEmailRequest(request, deps) {
 export async function handleGate(request, passThrough, deps) {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (PUBLIC_PATHS.has(path) || path === "/auth/email") return passThrough();
+  const isRead = isReadMethod(request);
+  if (path === "/auth/email" || (isRead && PUBLIC_PATHS.has(path))) return passThrough();
+
+  const rejected = rejectUntrustedHost(request, url, deps);
+  if (rejected) return rejected;
 
   const settings = config(deps.env);
   if (!settings.ready) return html(unavailablePage(), 503); // never fall open
 
-  const isRead = request.method === "GET" || request.method === "HEAD";
   if (!isRead && isCrossSite(request, url)) return new Response("Forbidden", { status: 403 });
 
   if (path === "/auth/logout" && request.method === "POST") {

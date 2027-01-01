@@ -31,6 +31,7 @@ beforeEach(() => {
   };
   deps = {
     env: (name) => vars[name],
+    siteUrl: SITE,
     getStore: () => store,
     fetch: async (url, init) => { sent.push({ url, init }); return fetchImpl(url, init); },
     now: () => now,
@@ -203,4 +204,27 @@ test("mail failure is reported and logout clears the session", async () => {
   console.error = log;
   const response = await gate("/auth/logout", post("", {}));
   assert.match(response.headers.get("set-cookie"), /__Host-session=; Path=\/; Max-Age=0/);
+});
+
+test("a spoofed host never ends up in a login link or redirect", async () => {
+  const body = () => new URLSearchParams({ email: "b12401001@ntu.edu.tw" });
+  const spoofed = await handleEmailRequest(new Request("https://evil.com/auth/email", { method: "POST", body: body() }), deps);
+  assert.equal(spoofed.status, 403);
+  assert.equal(sent.length, 0);
+  const visit = await handleGate(new Request("https://evil.com/feedback"), async () => new Response(SECRET_PAGE), deps);
+  assert.equal(visit.headers.get("location"), `${SITE}/feedback`);
+  vars.EXTRA_HOSTS = "test--site.netlify.app";
+  await handleEmailRequest(new Request("https://test--site.netlify.app/auth/email", { method: "POST", body: body() }), deps);
+  assert.equal(sentLink().host, "test--site.netlify.app");
+  deps.siteUrl = undefined;
+  assert.equal((await gate("/")).status, 503);
+});
+
+test("public files are read-only and malformed forms are handled", async () => {
+  assert.equal((await gate("/style.css")).status, 200);
+  assert.equal((await gate("/style.css", { method: "POST" })).status, 401);
+  const json = { method: "POST", body: "{}", headers: { "content-type": "application/json" } };
+  assert.equal(location(await gate("/auth/verify", json)).searchParams.get("error"), "link_invalid");
+  const request = new Request(`${SITE}/auth/email`, json);
+  assert.equal(location(await handleEmailRequest(request, deps)).searchParams.get("error"), "bad_email");
 });
