@@ -63,8 +63,11 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 ## 上線前在測試站確認
 
+- [ ] 部署紀錄顯示 `gate` 和 `login-email` 兩個 Edge Function 打包成功
+- [ ] 未登入時開啟首頁和 `/feedback` 都會轉到登入頁
 - [ ] 用真的 `@g.ntu.edu.tw` 帳號登入
 - [ ] 真的 `@ntu.edu.tw` 信箱收得到驗證信，且沒進垃圾信匣
+- [ ] 驗證信連結可以登入，第二次使用同一連結會被拒絕
 - [ ] 非醫學系帳號被拒絕
 - [ ] 登入後送出意見回饋，Netlify Forms 有收到
 - [ ] 從 LINE 和 Instagram 開啟網站
