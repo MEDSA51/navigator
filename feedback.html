@@ -170,11 +170,16 @@
         setIsSubmitting(true);
         setStatus(null);
         try {
-          await fetch("/", {
+          const response = await fetch("/", {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: encode({ "form-name": "feedback", ...formData })
           });
+          if (response.status === 401) {
+            setStatus({ type: 'error', message: '登入已過期，回饋尚未送出。請在新分頁開啟首頁重新登入，再回到這裡按一次送出。' });
+            return;
+          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
           setStatus({ type: 'success', message: '您的回饋已成功記錄！感謝您的參與。' });
           setFormData({ name: '', studentId: '', email: '', category: '校園總務', message: '' });
         } catch (err) {

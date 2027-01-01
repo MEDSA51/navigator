@@ -16,16 +16,18 @@ A premium, high-performance navigator for NTUMEDSA (國立臺灣大學醫學系�
 - Student Affairs & Feedback
 - MedWiki Public Info
 
+## Login
+The whole site requires an NTU medical student account. Set the environment variables in [docs/login.md](docs/login.md) **before** deploying, or nobody can get in.
+
 ## Deployment to Netlify
 
 ### Option 1: Using Netlify CLI
 1. Install Netlify CLI: `npm install netlify-cli -g`
 2. Run `netlify deploy --prod` inside this folder.
 
-### Option 2: Manual Upload
-1. Drag and drop this folder onto the Netlify [Deploy](https://app.netlify.com/drop) page.
+Do not use drag-and-drop upload: it skips the build step that installs the login check, so the site could be published without it.
 
-### Option 3: Git Integration (Recommended)
+### Option 2: Git Integration (Recommended)
 1. Push this repository to GitHub/GitLab.
 2. Connect the repository to Netlify via the Netlify Dashboard.
 3. Set the build command to `(None)` and publish directory to `.`.
