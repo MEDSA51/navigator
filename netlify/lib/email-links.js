@@ -1,6 +1,7 @@
-// Tracks outstanding login links, one record per address, so that each link works
+// Tracks outstanding login links, one record per account, so that each link works
 // once and nobody can flood an inbox. Conditional writes make both checks atomic.
 
+import { parseSchoolEmail } from "./eligibility.js";
 import { randomId, sha256 } from "./tokens.js";
 
 export const LINK_TTL_SECONDS = 15 * 60;
@@ -10,7 +11,8 @@ const MAX_PER_WINDOW = 5;
 const ATTEMPTS = 4;
 
 async function update(store, email, change) {
-  const key = await sha256(email);
+  // Same account on both school domains shares one limit.
+  const key = await sha256(parseSchoolEmail(email).local);
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const entry = await store.getWithMetadata(key, { type: "json", consistency: "strong" });
     const result = change(entry?.data ?? { sends: [], links: [] });
@@ -33,6 +35,17 @@ export function reserveLink(store, email, now) {
     links.push({ id, exp: now + LINK_TTL_SECONDS * 1000 });
     return { ok: true, id, record: { sends: [...sends, now], links } };
   });
+}
+
+/** Undoes a reservation whose mail was never sent, so the person can retry at once. */
+export function releaseLink(store, email, id, now) {
+  return update(store, email, (record) => ({
+    ok: true,
+    record: {
+      sends: record.sends.filter((time) => time !== now),
+      links: record.links.filter((link) => link.id !== id),
+    },
+  }));
 }
 
 /** True exactly once per reserved, unexpired link. */

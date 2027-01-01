@@ -66,6 +66,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
 
 - [ ] 部署紀錄顯示 `gate` 和 `login-email` 兩個 Edge Function 打包成功
 - [ ] 未登入時執行 `curl -i -H "x-nf-passthrough: 1" 測試站網址`，結果是轉到登入頁，不是首頁內容（這個 header 在本機的 `netlify dev` 會跳過登入檢查）
+- [ ] 未登入時執行 `curl -i --path-as-is 測試站網址/foo/../auth/email`，結果不是首頁內容
 - [ ] 未登入時開啟首頁和 `/feedback` 都會轉到登入頁
 - [ ] 用真的 `@g.ntu.edu.tw` 帳號登入
 - [ ] 真的 `@ntu.edu.tw` 信箱收得到驗證信，且沒進垃圾信匣

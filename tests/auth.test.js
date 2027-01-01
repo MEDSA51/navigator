@@ -126,6 +126,8 @@ test("next only ever points at this site", () => {
   assert.equal(safeNext("/feedback?a=1"), "/feedback?a=1");
   for (const value of ["https://evil.com", "//evil.com", "/\\evil.com", "javascript:x", "/auth/logout", null]) assert.equal(safeNext(value), "/", value);
   assert.equal(safeNext("/.//evil.com"), "/evil.com");
+  assert.equal(safeNext("blob:https://site.invalid/x"), "/");
+  assert.equal(safeNext(`/${"a".repeat(1000)}`), "/");
 });
 
 async function googleLogin(claimChanges = {}, { state, next = "/feedback" } = {}) {
@@ -192,6 +194,8 @@ test("no mail is sent to ineligible addresses or too often", async () => {
   assert.equal(sent.length, 1);
   for (let i = 0; i < 6; i++) { now += 61_000; await requestLink("b12401001@ntu.edu.tw"); }
   assert.equal(sent.length, 5);
+  await requestLink("b12401001@g.ntu.edu.tw"); // same account, other domain
+  assert.equal(sent.length, 5);
   await requestLink("b12401002@ntu.edu.tw");
   assert.equal(sent.length, 6);
 });
@@ -202,6 +206,8 @@ test("mail failure is reported and logout clears the session", async () => {
   fetchImpl = async () => new Response("no", { status: 500 });
   assert.equal(location(await requestLink("b12401001@ntu.edu.tw")).searchParams.get("error"), "send_failed");
   console.error = log;
+  fetchImpl = async () => Response.json({});
+  assert.equal((await requestLink("b12401001@ntu.edu.tw")).status, 200); // may retry at once
   const response = await gate("/auth/logout", post("", {}));
   assert.match(response.headers.get("set-cookie"), /__Host-session=; Path=\/; Max-Age=0/);
 });
@@ -227,4 +233,25 @@ test("public files are read-only and malformed forms are handled", async () => {
   assert.equal(location(await gate("/auth/verify", json)).searchParams.get("error"), "link_invalid");
   const request = new Request(`${SITE}/auth/email`, json);
   assert.equal(location(await handleEmailRequest(request, deps)).searchParams.get("error"), "bad_email");
+});
+
+test("the email path fails closed if its own function did not answer", async () => {
+  const skipped = await gate("/auth/email");
+  assert.equal(skipped.status, 503);
+  assert.ok(!(await skipped.text()).includes(SECRET_PAGE));
+  const answered = await handleGate(new Request(`${SITE}/auth/email`), () => requestLink("b12401001@ntu.edu.tw"), deps);
+  assert.equal(answered.status, 200);
+});
+
+test("localhost is trusted only in development, and plain http never", async () => {
+  const visit = (url) => handleGate(new Request(url), async () => new Response(SECRET_PAGE), deps);
+  assert.equal(location(await visit("https://localhost:1337/")).href, `${SITE}/`);
+  assert.equal(location(await visit("http://ntumedsa.org/feedback")).href, `${SITE}/feedback`);
+  deps.isDev = true;
+  assert.equal(location(await visit("http://localhost:8888/")).pathname, "/auth/login");
+});
+
+test("cross-site posts are refused even without an Origin header", async () => {
+  const request = { method: "POST", headers: { "sec-fetch-site": "cross-site" } };
+  assert.equal((await gate("/auth/verify", request)).status, 403);
 });

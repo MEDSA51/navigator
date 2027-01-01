@@ -1,13 +1,14 @@
 // The login gate. Runs on the server, before any page content is sent.
-// deps: { env: (name) => string | undefined, siteUrl, getStore: () => BlobStore, fetch, now }
+// deps: { env: (name) => string | undefined, siteUrl, isDev, getStore: () => BlobStore, fetch, now }
 
 import { GOOGLE_DOMAIN, isEligible, parseSchoolEmail } from "./eligibility.js";
-import { LINK_TTL_SECONDS, consumeLink, reserveLink } from "./email-links.js";
+import { LINK_TTL_SECONDS, consumeLink, releaseLink, reserveLink } from "./email-links.js";
 import { confirmPage, emailSentPage, loginEmail, loginPage, unavailablePage } from "./pages.js";
 import { decodeJson, randomId, sha256, signToken, verifyToken } from "./tokens.js";
 
 const SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const OAUTH_TTL_SECONDS = 10 * 60;
+const MAX_NEXT_LENGTH = 500; // it travels inside a cookie and the emailed link
 const PUBLIC_PATHS = new Set(["/style.css", "/logo.png"]); // used by the login page
 
 const PAGE_HEADERS = {
@@ -39,14 +40,19 @@ function loginRedirect(url, error, next = "/", cookies = []) {
   return redirect(url, `/auth/login?${query}`, cookies);
 }
 
+// Set by the login-email function, so the gate can tell its answer from site content.
+export const HANDLED_HEADER = "X-Login-Email";
+
 /** Only ever returns a path on this site, so `next` cannot redirect elsewhere. */
 export function safeNext(value) {
   try {
     const base = "https://site.invalid";
     const target = new URL(value || "/", base);
     const path = target.pathname.replace(/^\/+/, "/");
-    if (target.origin !== base || path === "/auth" || path.startsWith("/auth/")) return "/";
-    return path + target.search;
+    const local = target.protocol === "https:" && target.origin === base;
+    if (!local || path === "/auth" || path.startsWith("/auth/")) return "/";
+    const next = path + target.search;
+    return next.length <= MAX_NEXT_LENGTH ? next : "/";
   } catch {
     return "/";
   }
@@ -73,7 +79,8 @@ function readCookie(request, url, name) {
 
 function isCrossSite(request, url) {
   const origin = request.headers.get("origin");
-  return origin !== null && origin !== url.origin;
+  const site = request.headers.get("sec-fetch-site");
+  return (origin !== null && origin !== url.origin) || site === "cross-site" || site === "same-site";
 }
 
 /**
@@ -81,14 +88,15 @@ function isCrossSite(request, url) {
  * links are built from it. Only accept our own, so a link can never point elsewhere.
  * Returns null when trusted, otherwise the response to send.
  */
-function rejectUntrustedHost(request, url, { env, siteUrl }) {
-  if (url.hostname === "localhost") return null;
+function rejectUntrustedHost(request, url, { env, siteUrl, isDev }) {
+  if (isDev && url.hostname === "localhost") return null;
   if (!siteUrl) return html(unavailablePage(), 503);
   const main = new URL(siteUrl).host;
   const extra = (env("EXTRA_HOSTS") ?? "").toLowerCase().split(/[\s,]+/).filter(Boolean);
-  if (url.host === main || extra.includes(url.host)) return null;
+  const known = url.host === main || extra.includes(url.host);
+  if (known && url.protocol === "https:") return null;
   if (!isReadMethod(request)) return new Response("Forbidden", { status: 403 });
-  return redirect(url, `https://${main}${safeNext(url.pathname + url.search)}`);
+  return redirect(url, `https://${known ? url.host : main}${safeNext(url.pathname + url.search)}`);
 }
 
 function isReadMethod(request) {
@@ -204,6 +212,12 @@ async function verifyLink(request, url, settings, { getStore, now }) {
 
 /** POST /auth/email. Lives in its own edge function so it can be rate limited by IP. */
 export async function handleEmailRequest(request, deps) {
+  const response = await answerEmailRequest(request, deps);
+  response.headers.set(HANDLED_HEADER, "1");
+  return response;
+}
+
+async function answerEmailRequest(request, deps) {
   const url = new URL(request.url);
   const rejected = rejectUntrustedHost(request, url, deps);
   if (rejected) return rejected;
@@ -236,6 +250,7 @@ export async function handleEmailRequest(request, deps) {
     if (!response.ok) throw new Error(`email service returned ${response.status}`);
   } catch (error) {
     console.error("Sending login email failed:", error.message);
+    await releaseLink(deps.getStore(), parsed.email, reserved.id, now);
     return loginRedirect(url, "send_failed", next);
   }
   return html(emailSentPage(parsed.email));
@@ -246,7 +261,12 @@ export async function handleGate(request, passThrough, deps) {
   const url = new URL(request.url);
   const path = url.pathname;
   const isRead = isReadMethod(request);
-  if (path === "/auth/email" || (isRead && PUBLIC_PATHS.has(path))) return passThrough();
+  if (isRead && PUBLIC_PATHS.has(path)) return passThrough();
+  if (path === "/auth/email") {
+    // If routing ever skips login-email, this would be site content: refuse it.
+    const answer = await passThrough();
+    return answer.headers.has(HANDLED_HEADER) ? answer : html(unavailablePage(), 503);
+  }
 
   const rejected = rejectUntrustedHost(request, url, deps);
   if (rejected) return rejected;
@@ -289,5 +309,7 @@ export async function handleGate(request, passThrough, deps) {
   const upstream = await passThrough();
   const response = new Response(upstream.body, upstream);
   response.headers.set("Cache-Control", "private, no-store");
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  response.headers.set("X-Frame-Options", "DENY");
   return response;
 }
