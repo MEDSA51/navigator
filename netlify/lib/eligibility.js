@@ -1,11 +1,11 @@
-// Who may view the site. Same rule as quiz.ntumedsa.org: characters 4-6 of the
-// student ID are 401 (醫學系), plus a manually maintained exception list.
+// Who may view the site. Medical student accounts are b + 2-digit year +
+// 401 (醫學系) + 3-digit seat number, plus a manually maintained exception list.
 
 export const GOOGLE_DOMAIN = "g.ntu.edu.tw";
 export const MAIL_DOMAIN = "ntu.edu.tw";
 
 const DOMAINS = [GOOGLE_DOMAIN, MAIL_DOMAIN];
-const MEDICAL_STUDENT_ID = /^[a-z]\d{2}401[a-z0-9]{3}$/;
+const MEDICAL_STUDENT_ID = /^b\d{2}401\d{3}$/;
 
 /** Returns { email, local, domain } in lower case, or null if not an NTU address. */
 export function parseSchoolEmail(input) {

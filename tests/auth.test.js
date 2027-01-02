@@ -56,12 +56,13 @@ function requestLink(email, next = "/") {
 }
 const sentLink = (index = -1) => new URL(/https:\S+/.exec(JSON.parse(sent.at(index).init.body).text)[0]);
 
-test("eligibility follows the quiz rule plus the exception list", () => {
+test("only medical student accounts and the exception list are eligible", () => {
   for (const email of [STUDENT, "B12401001@NTU.EDU.TW", " b09401123@ntu.edu.tw "]) assert.ok(isEligible(email), email);
   for (const email of [
     "b12402001@g.ntu.edu.tw", "b12401001@gmail.com", "b12401001@ntu.edu.tw.evil.com", "x@b12401001@ntu.edu.tw",
     "b12401001@evil-ntu.edu.tw", "401@ntu.edu.tw", "b124010011@ntu.edu.tw", "b12401001+x@ntu.edu.tw",
     "b12401001@ntu.edu.tw,evil@x.com", "", null,
+    "z99401001@ntu.edu.tw", "r12401001@ntu.edu.tw", "b12401abc@ntu.edu.tw", "b1240100a@g.ntu.edu.tw", "bb2401001@ntu.edu.tw",
   ]) assert.ok(!isEligible(email), String(email));
   assert.ok(isEligible("b12345678@ntu.edu.tw", "b12345678"));
   assert.ok(isEligible("prof@ntu.edu.tw", "x@ntu.edu.tw, Prof@ntu.edu.tw"));

@@ -4,7 +4,7 @@
 
 ## 誰可以登入
 
-- 學號第 4–6 碼為 `401` 的 `@g.ntu.edu.tw` 或 `@ntu.edu.tw` 帳號（與考古題站規則相同）。
+- 格式為 `b` + 2 位數字系級 + `401` + 3 位數字座號的 `@g.ntu.edu.tw` 或 `@ntu.edu.tw` 帳號（例如 `b12401001`）。
 - `ALLOWED_EMAILS` 例外名單上的學校帳號。
 
 規則寫在 `netlify/lib/eligibility.js`。
